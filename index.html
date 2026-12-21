@@ -660,6 +660,31 @@
     border: 1px solid var(--border-light); border-radius: 3px; padding: 0 4px;
   }
 
+  /* ── SAVE TOAST ──────────────────────────────────────────────────────────── */
+  #toast {
+    position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%);
+    z-index: 1100; width: max-content; max-width: min(520px, calc(100% - 140px));
+    background: var(--bg-panel); color: var(--text);
+    border: 1px solid var(--border-light); border-left-width: 4px;
+    border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.45;
+    box-shadow: var(--shadow); display: none; gap: 10px; align-items: flex-start;
+  }
+  #toast.show { display: flex; }
+  #toast.info    { border-left-color: var(--accent); }
+  #toast.success { border-left-color: var(--success); }
+  #toast.warning { border-left-color: var(--warning); }
+  #toast .toast-msg { flex: 1; }
+  #toast .toast-msg b { display: block; margin-bottom: 2px; }
+  #toast .toast-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+  /* ── RASTER PRELOAD ROW ──────────────────────────────────────────────────── */
+  .preload-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 0 2px; margin-top: 4px; border-top: 1px solid var(--border);
+    font-size: 12px; color: var(--text);
+  }
+  .preload-row .hint { display: block; font-size: 11px; color: var(--text-muted); }
+
   /* ── GUIDED TOUR ─────────────────────────────────────────────────────────── */
   #tour-spot {
     position: fixed; z-index: 9500; border-radius: 8px; pointer-events: none;
@@ -748,6 +773,12 @@
         <div class="panel-section" id="raster-layers-panel">
           <div class="panel-section-title">Raster Layers</div>
           <div id="raster-layer-list"></div>
+          <div class="preload-row">
+            <div class="layer-toggle" id="toggle-preload" onclick="togglePreload()" title="Load the tiles around the view ahead of time"></div>
+            <div style="flex:1;">Preload nearby tiles
+              <span class="hint">Smoother panning; downloads more data</span>
+            </div>
+          </div>
         </div>
 
         <!-- Vector Layers (generated from config) -->
@@ -787,6 +818,10 @@
     <div id="map" style="height:100%;width:100%;"></div>
     <div id="raster-status">Loading raster...</div>
     <div id="coords-bar">—</div>
+    <div id="toast" role="status" aria-live="polite">
+      <div class="toast-msg" id="toast-msg"></div>
+      <div class="toast-actions" id="toast-actions"></div>
+    </div>
     <div id="pin-hint">Click the map to place a pin · <kbd>Esc</kbd> to cancel</div>
     <button id="pin-fab" onclick="togglePinMode()" title="Add a comment pin" aria-label="Add a comment pin" aria-pressed="false">
       <svg class="icon-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -879,6 +914,7 @@ let sheetSyncInterval = null;
 window.addEventListener('DOMContentLoaded', () => {
   applyConfig();
   initMap();
+  document.getElementById('toggle-preload').classList.toggle('on', preloadOn());
   initCatGrid();
   buildRasterPanel();
   buildVectorLayerPanel();
@@ -1193,10 +1229,15 @@ async function loadRasters() {
         maskOutOfBounds(georaster, r);
       }
       const colorFn = makeColorFn(r, georaster);
-      const opts = { georaster, opacity: r.opacity, resolution: r.resolution ?? 256 };
+      const opts = {
+        georaster, opacity: r.opacity, resolution: r.resolution ?? 256,
+        keepBuffer: preloadOn() ? PRELOAD.on.keep : PRELOAD.off.keep,  // tiles kept after panning away
+      };
       if (colorFn) opts.pixelValuesToColorFn = colorFn;
       if (r.zIndex != null) opts.zIndex = r.zIndex;
       const layer = new GeoRasterLayer(opts);
+      addPrefetch(layer);
+      watchTileLoading(layer, r.label);
       rasterLayers[r.id] = layer;
       if (r.visible) {
         layer.addTo(map);
@@ -1225,6 +1266,46 @@ function updateRasterOpacity(id, val) {
   document.getElementById(`opacity-display-${id}`).textContent = `${val}%`;
   const lyr = rasterLayers[id];
   if (lyr) lyr.setOpacity(val / 100);
+}
+
+// ── TILE PREFETCH / PRELOAD ───────────────────────────────────────────────────
+// Leaflet normally renders only the tiles inside the view. Each raster layer
+// also renders a ring of tiles around the view (1 tile, or 3 with "Preload
+// nearby tiles" on), so panning shows tiles that are already drawn.
+const PRELOAD = { off: { ring: 1, keep: 4 }, on: { ring: 3, keep: 8 } };
+function preloadOn() {
+  try { return localStorage.getItem('eil_preload') === '1'; } catch (e) { return false; }
+}
+function addPrefetch(layer) {
+  const base = L.GridLayer.prototype._getTiledPixelBounds;
+  layer._getTiledPixelBounds = function (center) {
+    const b = base.call(this, center);
+    const ring = (preloadOn() ? PRELOAD.on.ring : PRELOAD.off.ring) * this.getTileSize().x;
+    return L.bounds(b.min.subtract([ring, ring]), b.max.add([ring, ring]));
+  };
+}
+function togglePreload() {
+  const on = !preloadOn();
+  try { localStorage.setItem('eil_preload', on ? '1' : '0'); } catch (e) {}
+  document.getElementById('toggle-preload').classList.toggle('on', on);
+  const keep = on ? PRELOAD.on.keep : PRELOAD.off.keep;
+  Object.values(rasterLayers).forEach(l => {
+    if (!l) return;
+    l.options.keepBuffer = keep;
+    if (map.hasLayer(l)) l._update();   // load the wider ring now
+  });
+}
+// Show "Loading tiles…" while a raster layer is still drawing tiles
+const loadingLayers = new Set();
+function watchTileLoading(layer, label) {
+  layer.on('loading', () => { loadingLayers.add(label); updateTileStatus(); });
+  layer.on('load remove', () => { loadingLayers.delete(label); updateTileStatus(); });
+}
+function updateTileStatus() {
+  const el = document.getElementById('raster-status');
+  if (el.classList.contains('error')) return;
+  if (loadingLayers.size) showRasterStatus(`Loading tiles… (${[...loadingLayers].join(', ')})`);
+  else hideRasterStatus();
 }
 
 function showRasterStatus(msg, isError = false) {
@@ -1402,6 +1483,34 @@ function toggleTheme() {
 }
 
 function togglePinMode() { setPinMode(!pinMode); }
+
+function escapeHtml(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ── TOAST (save messages) ─────────────────────────────────────────────────────
+let toastTimer = null;
+function showToast(kind, html, actions = [], ms = 0) {
+  const el = document.getElementById('toast');
+  document.getElementById('toast-msg').innerHTML = html;
+  const box = document.getElementById('toast-actions');
+  box.innerHTML = '';
+  actions.forEach(a => {
+    const b = document.createElement('button');
+    b.className = 'btn' + (a.primary ? ' primary' : '');
+    b.textContent = a.label;
+    b.onclick = a.onClick;
+    box.appendChild(b);
+  });
+  el.className = `show ${kind}`;
+  clearTimeout(toastTimer);
+  if (ms) toastTimer = setTimeout(hideToast, ms);
+}
+function hideToast() {
+  clearTimeout(toastTimer);
+  document.getElementById('toast').className = '';
+}
 
 // One place that turns pin mode on/off and keeps both controls in step:
 // the round button on the map and the button in the Pins tab.
@@ -1587,9 +1696,84 @@ async function submitPin() {
 
   closeModal();
   setPinMode(false);
+  await savePin(pin);
+}
 
-  await appendPinToSheet(pin);
-  await refreshPins();
+// ── SAVE + CHECK ──────────────────────────────────────────────────────────────
+// The Apps Script reply can't be read by the page, so a refused save looks the
+// same as a good one. After sending, the map reads the sheet back and looks for
+// the pin's id. Until then the pin shows as a dashed "saving" marker.
+let pendingPinLayer = null;
+const pendingMarkers = {};
+
+function addPendingMarker(pin, state) {
+  if (!pendingPinLayer) pendingPinLayer = L.layerGroup().addTo(map);
+  if (pendingMarkers[pin.id]) pendingPinLayer.removeLayer(pendingMarkers[pin.id]);
+  const cat = getCatStyle(pin.category);
+  const failed = state === 'failed';
+  const m = L.circleMarker([+pin.lat, +pin.lng], {
+    radius: 8, color: failed ? '#cf222e' : cat.color, fillColor: cat.color,
+    fillOpacity: failed ? 0.25 : 0.45, weight: 2, dashArray: '3 3',
+  }).bindPopup(`
+    <div class="popup-title" style="color:${cat.color}">${cat.icon} ${escapeHtml(pin.category)}</div>
+    <div class="popup-comment">${escapeHtml(pin.comment)}</div>
+    <div class="popup-row" style="margin-top:8px;">
+      <span class="popup-key">Status</span>
+      <span class="popup-val">${failed ? '⚠ Not saved to the review sheet' : 'Saving…'}</span>
+    </div>`, { maxWidth: 280 });
+  pendingPinLayer.addLayer(m);
+  pendingMarkers[pin.id] = m;
+  return m;
+}
+function removePendingMarker(id) {
+  if (pendingMarkers[id] && pendingPinLayer) pendingPinLayer.removeLayer(pendingMarkers[id]);
+  delete pendingMarkers[id];
+}
+
+// true = the pin is in the sheet, false = it isn't, null = the sheet couldn't be read
+async function pinInSheet(id) {
+  const { sheetId, apiKey } = CONFIG.pins;
+  try {
+    const res = await fetch(`${SHEETS_BASE}/${sheetId}/values/Pins!A:A?key=${apiKey}`, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return (data.values || []).some(r => r[0] === id);
+  } catch (e) { return null; }
+}
+
+async function savePin(pin) {
+  addPendingMarker(pin, 'saving');
+  showToast('info', 'Saving pin…');
+  const sent = await appendPinToSheet(pin);
+  if (!sent) { pinNotSaved(pin, null); return; }
+
+  let found = null;
+  for (const wait of [1500, 2500, 4000, 6000]) {   // about 14 s in all
+    await new Promise(r => setTimeout(r, wait));
+    found = await pinInSheet(pin.id);
+    if (found) break;
+  }
+  if (found) {
+    removePendingMarker(pin.id);
+    await refreshPins();
+    showToast('success', 'Pin saved to the review sheet.', [], 3500);
+  } else {
+    pinNotSaved(pin, found);
+  }
+}
+
+function pinNotSaved(pin, found) {
+  const m = addPendingMarker(pin, 'failed');
+  const why = found === null
+    ? 'The map couldn\'t read the review sheet to check the save.'
+    : 'The review sheet didn\'t receive it. The save service may be refusing access.';
+  showToast('warning',
+    `<b>⚠ Pin not saved</b>${why} Your comment is kept on the map until you reload; copy it if you need it.`,
+    [
+      { label: 'Retry', primary: true, onClick: () => savePin(pin) },
+      { label: 'Show pin', onClick: () => { map.panTo(m.getLatLng()); m.openPopup(); } },
+      { label: 'Dismiss', onClick: hideToast },
+    ]);
 }
 
 // ── GOOGLE SHEETS ─────────────────────────────────────────────────────────────
@@ -1636,8 +1820,8 @@ async function refreshPins() {
 async function appendPinToSheet(pin) {
   const { scriptUrl } = CONFIG.pins;
   if (!scriptUrl || scriptUrl.includes('YOUR_')) {
-    alert('Script URL not configured in config.js — pin was not saved to the sheet.\nSee the pins.scriptUrl comment for setup instructions.');
-    return;
+    console.warn('pins.scriptUrl is not set in config.js');
+    return false;
   }
   const params = new URLSearchParams({
     id: pin.id, lat: pin.lat, lng: pin.lng,
@@ -1646,8 +1830,10 @@ async function appendPinToSheet(pin) {
   });
   try {
     await fetch(scriptUrl, { method: 'POST', body: params, mode: 'no-cors' });
+    return true;
   } catch (err) {
     console.error('Sheet write error:', err);
+    return false;
   }
 }
 
@@ -1673,11 +1859,11 @@ function renderPinMarkers(pins) {
     });
     const ts = pin.timestamp ? new Date(pin.timestamp).toLocaleString() : '—';
     marker.bindPopup(`
-      <div class="popup-title" style="color:${cat.color}">${cat.icon} ${pin.category}</div>
-      <div class="popup-comment">${pin.comment}</div>
+      <div class="popup-title" style="color:${cat.color}">${cat.icon} ${escapeHtml(pin.category)}</div>
+      <div class="popup-comment">${escapeHtml(pin.comment)}</div>
       <div class="popup-row" style="margin-top:8px;">
         <span class="popup-key">Author</span>
-        <span class="popup-val">${pin.author || 'Anonymous'}</span>
+        <span class="popup-val">${escapeHtml(pin.author || 'Anonymous')}</span>
       </div>
       <div class="popup-row">
         <span class="popup-key">Time</span>
@@ -1708,10 +1894,10 @@ function renderPinList(pins) {
     card.innerHTML = `
       <div class="pin-card-header">
         <div class="pin-cat-dot" style="background:${cat.color}"></div>
-        <div class="pin-cat-label" style="color:${cat.color}">${pin.category}</div>
-        <div class="pin-author">${pin.author || ''}</div>
+        <div class="pin-cat-label" style="color:${cat.color}">${escapeHtml(pin.category)}</div>
+        <div class="pin-author">${escapeHtml(pin.author || '')}</div>
       </div>
-      <div class="pin-comment">${pin.comment}</div>
+      <div class="pin-comment">${escapeHtml(pin.comment)}</div>
       <div class="pin-time">${ts}</div>
     `;
     card.onclick = () => {
