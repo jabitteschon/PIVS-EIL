@@ -3,6 +3,11 @@
   EIL WEBMAP — DEPLOY PIPELINE
   deploy.py
 
+  NOTE: For rasters kept in this repo's rasters/ folder you do not need this
+  script. Use prepare_raster.py and the QUICK SETUP block in config.js (see
+  README.md). This script is only for hosting rasters on Cloudflare R2, and it
+  OVERWRITES config.js, removing the QUICK SETUP block.
+
   Usage:
       conda activate eil
       python deploy.py
