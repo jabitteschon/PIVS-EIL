@@ -163,7 +163,7 @@ const CONFIG = {
       labelField:  "Mun_Name",  // attribute shown as a label ("" = no labels)
       labelTitle:  "Municipality names",   // its own on/off switch in the panel
       labelsVisible: true,
-      labelMinZoom: 9,          // labels appear from this zoom level up
+      labelMinZoom: 10,         // labels appear from this zoom level up
       visible:   true,
     },
     {

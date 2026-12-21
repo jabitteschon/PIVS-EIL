@@ -36,7 +36,7 @@ projection won't display.
 
 The map draws a provincial boundary and municipal boundaries over the rasters,
 with municipality names in Inter Bold with a white halo. The names have their
-own on/off switch in the layer panel and appear from zoom 9 up. Boundaries
+own on/off switch in the layer panel and appear from zoom 10 up. Boundaries
 don't catch clicks, so you can still place pins inside them.
 
 Each boundary can be:

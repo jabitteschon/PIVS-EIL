@@ -17,9 +17,45 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;500;600&family=Inter:wght@700&display=swap" rel="stylesheet">
 
+<script>
+  // Apply the saved theme before the page draws (light unless dark was chosen)
+  try { if (localStorage.getItem('eil_theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) {}
+</script>
 <style>
   /* ── DESIGN SYSTEM ─────────────────────────────────────────────────────── */
+  /* Light theme (default) */
   :root {
+    --bg:          #f6f8fa;
+    --bg-panel:    #ffffff;
+    --bg-card:     #f6f8fa;
+    --bg-hover:    #eaeef2;
+    --border:      #d0d7de;
+    --border-light:#afb8c1;
+    --text:        #1f2328;
+    --text-muted:  #59636e;
+    --text-dim:    #818b98;
+    --accent:      #0969da;
+    --accent-glow: rgba(9,105,218,0.12);
+    --on-accent:   #ffffff;
+    --danger:      #cf222e;
+    --success:     #1a7f37;
+    --warning:     #9a6700;
+    --map-bg:      #e5e7eb;
+    --attr-bg:     rgba(255,255,255,0.85);
+    --overlay:     rgba(31,35,40,0.45);
+    --mono:        'IBM Plex Mono', monospace;
+    --sans:        'IBM Plex Sans', sans-serif;
+    --panel-w:     320px;
+    --header-h:    52px;
+    --radius:      6px;
+    --shadow:      0 8px 32px rgba(31,35,40,0.18);
+  }
+
+  /* No colour transitions while the theme switches */
+  html.theme-switching *, html.theme-switching *::before, html.theme-switching *::after { transition: none !important; }
+
+  /* Dark theme (header button ◐ switches; remembered per browser) */
+  [data-theme="dark"] {
     --bg:          #0d1117;
     --bg-panel:    #161b22;
     --bg-card:     #21262d;
@@ -31,14 +67,13 @@
     --text-dim:    #484f58;
     --accent:      #58a6ff;
     --accent-glow: rgba(88,166,255,0.15);
+    --on-accent:   #0d1117;
     --danger:      #e63946;
     --success:     #3fb950;
     --warning:     #d29922;
-    --mono:        'IBM Plex Mono', monospace;
-    --sans:        'IBM Plex Sans', sans-serif;
-    --panel-w:     320px;
-    --header-h:    52px;
-    --radius:      6px;
+    --map-bg:      #111111;
+    --attr-bg:     rgba(13,17,23,0.85);
+    --overlay:     rgba(0,0,0,0.65);
     --shadow:      0 8px 32px rgba(0,0,0,0.4);
   }
 
@@ -120,7 +155,7 @@
     white-space: nowrap;
   }
   .btn:hover { background: var(--bg-hover); color: var(--text); border-color: var(--border-light); }
-  .btn.primary { background: var(--accent); color: #0d1117; border-color: var(--accent); font-weight: 600; }
+  .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
   .btn.primary:hover { opacity: 0.85; }
   .btn.danger { border-color: var(--danger); color: var(--danger); }
   .btn.danger:hover { background: rgba(230,57,70,0.1); }
@@ -223,7 +258,7 @@
     transition: all 0.2s;
   }
   .layer-toggle.on { background: var(--accent); border-color: var(--accent); }
-  .layer-toggle.on::after { left: 14px; background: #0d1117; }
+  .layer-toggle.on::after { left: 14px; background: var(--on-accent); }
 
   .layer-swatch {
     width: 10px; height: 10px;
@@ -292,7 +327,7 @@
     flex: 1;
   }
   #pin-mode-btn.active {
-    background: rgba(88,166,255,0.15);
+    background: var(--accent-glow);
     border-color: var(--accent);
     color: var(--accent);
   }
@@ -375,7 +410,7 @@
     flex: 1;
     height: 100%;
     width: 100%;
-    background: #111;
+    background: var(--map-bg);
     cursor: default;
   }
 
@@ -427,7 +462,7 @@
     display: none;
     position: fixed;
     inset: 0;
-    background: rgba(0,0,0,0.6);
+    background: var(--overlay);
     z-index: 9000;
     align-items: center;
     justify-content: center;
@@ -524,7 +559,7 @@
     display: none;
     position: fixed;
     inset: 0;
-    background: rgba(0,0,0,0.75);
+    background: var(--overlay);
     z-index: 9999;
     align-items: center;
     justify-content: center;
@@ -589,11 +624,67 @@
 
   /* Leaflet attribution override */
   .leaflet-control-attribution {
-    background: rgba(13,17,23,0.85) !important;
+    background: var(--attr-bg) !important;
     color: var(--text-dim) !important;
     font-size: 9px !important;
   }
   .leaflet-control-attribution a { color: var(--text-muted) !important; }
+  /* ── PIN BUTTON (lower right of the map) ─────────────────────────────────── */
+  #pin-fab {
+    position: absolute; right: 14px; bottom: 30px; z-index: 1000;
+    width: 46px; height: 46px; border-radius: 50%;
+    border: 1px solid var(--border-light);
+    background: var(--bg-panel); color: var(--text);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,0.25);
+    transition: background 0.15s, transform 0.15s, border-color 0.15s;
+  }
+  #pin-fab:hover { background: var(--bg-hover); transform: scale(1.06); }
+  #pin-fab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #pin-fab svg { width: 22px; height: 22px; }
+  #pin-fab .icon-close { display: none; }
+  #pin-fab.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  #pin-fab.active .icon-pin { display: none; }
+  #pin-fab.active .icon-close { display: block; }
+  #pin-hint {
+    position: absolute; right: 70px; bottom: 38px; z-index: 1000;
+    background: var(--bg-panel); color: var(--text);
+    border: 1px solid var(--accent); border-radius: 999px;
+    padding: 6px 12px; font-size: 12px; white-space: nowrap;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+    display: none; pointer-events: none;
+  }
+  #pin-hint.show { display: block; }
+  #pin-hint kbd {
+    font-family: var(--mono); font-size: 10px; color: var(--text-muted);
+    border: 1px solid var(--border-light); border-radius: 3px; padding: 0 4px;
+  }
+
+  /* ── GUIDED TOUR ─────────────────────────────────────────────────────────── */
+  #tour-spot {
+    position: fixed; z-index: 9500; border-radius: 8px; pointer-events: none;
+    box-shadow: 0 0 0 9999px var(--overlay), 0 0 0 2px var(--accent);
+    transition: all 0.25s ease; display: none;
+  }
+  #tour-card {
+    position: fixed; z-index: 9600; width: 290px;
+    background: var(--bg-panel); border: 1px solid var(--border-light);
+    border-radius: 10px; padding: 16px 16px 12px;
+    box-shadow: var(--shadow); display: none;
+  }
+  #tour-card .tour-step {
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.08em;
+    color: var(--accent); text-transform: uppercase; margin-bottom: 6px;
+  }
+  #tour-card h3 { font-size: 15px; font-weight: 600; margin-bottom: 6px; color: var(--text); }
+  #tour-card p { font-size: 13px; line-height: 1.5; color: var(--text-muted); margin-bottom: 12px; }
+  #tour-card .tour-actions { display: flex; gap: 6px; align-items: center; }
+  #tour-card .tour-skip {
+    margin-right: auto; background: none; border: none; color: var(--text-dim);
+    font-size: 12px; cursor: pointer; padding: 4px 0;
+  }
+  #tour-card .tour-skip:hover { color: var(--text-muted); }
+
   /* Boundary name labels (vector layers with labelField) */
   .vlabel {
     background: none; border: none;
@@ -631,6 +722,8 @@
     <div class="project-name" id="header-project">—</div>
   </div>
   <div class="header-actions">
+    <button class="btn" onclick="toggleTheme()" id="theme-btn" title="Switch light / dark">◐</button>
+    <button class="btn" onclick="startTour()" title="Show the quick guide">? Guide</button>
     <button class="btn" onclick="exportPins()">↓ Export Pins</button>
     <button class="btn" onclick="refreshPins()" title="Sync pins from sheet">⟳ Sync</button>
   </div>
@@ -694,11 +787,32 @@
     <div id="map" style="height:100%;width:100%;"></div>
     <div id="raster-status">Loading raster...</div>
     <div id="coords-bar">—</div>
+    <div id="pin-hint">Click the map to place a pin · <kbd>Esc</kbd> to cancel</div>
+    <button id="pin-fab" onclick="togglePinMode()" title="Add a comment pin" aria-label="Add a comment pin" aria-pressed="false">
+      <svg class="icon-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><path d="M12 7v6M9 10h6"/>
+      </svg>
+      <svg class="icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+        <path d="M6 6l12 12M18 6L6 18"/>
+      </svg>
+    </button>
   </div>
 
 </div>
 
 <!-- ── PIN FORM MODAL ────────────────────────────────────────────────────────── -->
+<div id="tour-spot"></div>
+<div id="tour-card" role="dialog" aria-live="polite">
+  <div class="tour-step" id="tour-step"></div>
+  <h3 id="tour-title"></h3>
+  <p id="tour-text"></p>
+  <div class="tour-actions">
+    <button class="tour-skip" onclick="endTour()">Skip</button>
+    <button class="btn" id="tour-back" onclick="tourGo(-1)">Back</button>
+    <button class="btn primary" id="tour-next" onclick="tourGo(1)">Next</button>
+  </div>
+</div>
+
 <div id="modal-overlay">
   <div id="pin-form">
     <div class="form-title">New Pin</div>
@@ -781,9 +895,9 @@ function applyConfig() {
 
 // ── NAME PROMPT ───────────────────────────────────────────────────────────────
 function handleNamePrompt() {
-  if (!CONFIG.auth.requireName) { initPins(); return; }
+  if (!CONFIG.auth.requireName) { initPins(); maybeStartTour(); return; }
   const stored = sessionStorage.getItem('eil_reviewer_name');
-  if (stored) { reviewerName = stored; initPins(); return; }
+  if (stored) { reviewerName = stored; initPins(); maybeStartTour(); return; }
   document.getElementById('name-prompt-text').textContent = CONFIG.auth.prompt;
   document.getElementById('name-prompt').classList.add('show');
   document.getElementById('reviewer-name-input').addEventListener('keydown', e => {
@@ -798,6 +912,7 @@ function submitName() {
   sessionStorage.setItem('eil_reviewer_name', val);
   document.getElementById('name-prompt').classList.remove('show');
   initPins();
+  maybeStartTour();
 }
 
 // ── MAP INIT ──────────────────────────────────────────────────────────────────
@@ -1275,21 +1390,133 @@ function toggleVector(id, btn) {
 }
 
 // ── PIN MODE ──────────────────────────────────────────────────────────────────
-function togglePinMode() {
-  pinMode = !pinMode;
+function toggleTheme() {
+  const root = document.documentElement;
+  const dark = root.dataset.theme !== 'dark';
+  root.classList.add('theme-switching');
+  if (dark) root.dataset.theme = 'dark';
+  else delete root.dataset.theme;
+  void root.offsetHeight;  // apply the new colours before transitions come back
+  setTimeout(() => root.classList.remove('theme-switching'), 50);
+  try { localStorage.setItem('eil_theme', dark ? 'dark' : 'light'); } catch (e) {}
+}
+
+function togglePinMode() { setPinMode(!pinMode); }
+
+// One place that turns pin mode on/off and keeps both controls in step:
+// the round button on the map and the button in the Pins tab.
+function setPinMode(on) {
+  pinMode = on;
   const btn = document.getElementById('pin-mode-btn');
   const cancelBtn = document.getElementById('clear-pin-btn');
   btn.classList.toggle('active', pinMode);
   btn.textContent = pinMode ? '● Pinning Active' : '+ Place Pin';
   cancelBtn.style.display = pinMode ? 'block' : 'none';
   document.getElementById('map').classList.toggle('pin-cursor', pinMode);
+  const fab = document.getElementById('pin-fab');
+  fab.classList.toggle('active', pinMode);
+  fab.setAttribute('aria-pressed', String(pinMode));
+  fab.title = pinMode ? 'Stop adding pins' : 'Add a comment pin';
+  document.getElementById('pin-hint').classList.toggle('show', pinMode);
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (document.getElementById('tour-card').style.display === 'block') { endTour(); return; }
+  if (document.getElementById('modal-overlay').classList.contains('show')) { closeModal(); return; }
+  if (pinMode) clearTempPin();
+});
+
+// ── GUIDED TOUR (shown once after the reviewer enters their name) ─────────────
+const TOUR_KEY = 'eil_tour_done_v1';
+const TOUR_STEPS = [
+  {
+    target: () => document.getElementById('tab-layers'),
+    before: () => switchTab('layers', document.querySelectorAll('.tab-btn')[0]),
+    title: 'Turn layers on and off',
+    text: 'Use the switches to show or hide the hazard map, hillshade and boundaries. The slider under each map changes its transparency.',
+    side: 'right',
+  },
+  {
+    target: () => document.getElementById('pin-fab'),
+    title: 'Add a pin to comment',
+    text: 'Click this button, then click a spot on the map. Pick a category, write your comment, and press Save Pin. Press Esc or the button again to stop.',
+    side: 'left',
+  },
+];
+let tourIndex = -1;
+
+function startTour() {
+  if (pinMode) setPinMode(false);
+  tourIndex = 0;
+  showTourStep();
+}
+
+function tourGo(delta) {
+  const next = tourIndex + delta;
+  if (next >= TOUR_STEPS.length) { endTour(); return; }
+  tourIndex = Math.max(0, next);
+  showTourStep();
+}
+
+function endTour() {
+  tourIndex = -1;
+  document.getElementById('tour-spot').style.display = 'none';
+  document.getElementById('tour-card').style.display = 'none';
+  try { localStorage.setItem(TOUR_KEY, '1'); } catch (e) {}
+}
+
+function showTourStep() {
+  const step = TOUR_STEPS[tourIndex];
+  step.before?.();
+  const el = step.target();
+  if (!el) { tourGo(1); return; }
+  const r = el.getBoundingClientRect();
+  const pad = 6;
+  const spot = document.getElementById('tour-spot');
+  Object.assign(spot.style, {
+    display: 'block',
+    left: `${r.left - pad}px`, top: `${r.top - pad}px`,
+    width: `${r.width + pad * 2}px`, height: `${r.height + pad * 2}px`,
+    borderRadius: el.id === 'pin-fab' ? '50%' : '8px',
+  });
+
+  document.getElementById('tour-step').textContent = `Step ${tourIndex + 1} of ${TOUR_STEPS.length}`;
+  document.getElementById('tour-title').textContent = step.title;
+  document.getElementById('tour-text').textContent = step.text;
+  document.getElementById('tour-back').style.visibility = tourIndex === 0 ? 'hidden' : 'visible';
+  document.getElementById('tour-next').textContent = tourIndex === TOUR_STEPS.length - 1 ? 'Got it' : 'Next';
+
+  const card = document.getElementById('tour-card');
+  card.style.display = 'block';
+  const cw = card.offsetWidth, ch = card.offsetHeight, gap = 16;
+  const vw = window.innerWidth, vh = window.innerHeight;
+  let left, top;
+  if (step.side === 'right' && r.right + gap + cw < vw) {
+    left = r.right + gap; top = r.top + 40;
+  } else if (step.side === 'left' && r.left - gap - cw > 0) {
+    left = r.left - gap - cw; top = r.bottom - ch;
+  } else {  // fall back to below or above the target
+    left = r.left + r.width / 2 - cw / 2;
+    top = r.bottom + gap + ch < vh ? r.bottom + gap : r.top - gap - ch;
+  }
+  card.style.left = `${Math.min(Math.max(8, left), vw - cw - 8)}px`;
+  card.style.top  = `${Math.min(Math.max(8, top),  vh - ch - 8)}px`;
+  document.getElementById('tour-next').focus();
+}
+
+window.addEventListener('resize', () => { if (tourIndex >= 0) showTourStep(); });
+
+function maybeStartTour() {
+  let done = false;
+  try { done = localStorage.getItem(TOUR_KEY) === '1'; } catch (e) {}
+  if (!done) setTimeout(startTour, 400);
 }
 
 function clearTempPin() {
   if (tempMarker) { map.removeLayer(tempMarker); tempMarker = null; }
   pendingLatLng = null;
-  pinMode = false;
-  togglePinMode(); togglePinMode(); // reset state
+  setPinMode(false);
   closeModal();
 }
 
@@ -1331,7 +1558,7 @@ function closeModal() {
   document.getElementById('modal-overlay').classList.remove('show');
   if (tempMarker) { map.removeLayer(tempMarker); tempMarker = null; }
   pendingLatLng = null;
-  if (pinMode) { pinMode = false; togglePinMode(); togglePinMode(); }
+  if (pinMode) setPinMode(false);
 }
 
 async function submitPin() {
@@ -1359,8 +1586,7 @@ async function submitPin() {
   };
 
   closeModal();
-  pinMode = false;
-  document.getElementById('map').classList.remove('pin-cursor');
+  setPinMode(false);
 
   await appendPinToSheet(pin);
   await refreshPins();
