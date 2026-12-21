@@ -32,6 +32,35 @@ For cloud-hosted rasters, the bucket's CORS rule must allow `GET` from the
 GitHub Pages site, and the file must be WGS84 (EPSG:4326). A COG in another
 projection won't display.
 
+## Boundaries (province and municipalities)
+
+The map draws a provincial boundary and municipal boundaries over the rasters,
+with municipality names in Inter Bold with a white halo. The names have their
+own on/off switch in the layer panel and appear from zoom 9 up. Boundaries
+don't catch clicks, so you can still place pins inside them.
+
+Each boundary can be:
+- a **GeoJSON** file in WGS84 (`.geojson`), the lightest option for the web, or
+- a **zipped shapefile** (`.zip` holding `.shp`, `.dbf`, `.shx` and `.prj`). The
+  map reprojects it using the `.prj`.
+
+Upload them to the R2 bucket (the same bucket and CORS rule as the rasters work),
+then either paste the links into the **Boundaries** rows of the Quick Setup
+window, or set them in `config.js`:
+
+```js
+provinceBoundary:  "https://pub-….r2.dev/Bukidnon_ProvincialBoundary_WGS84.geojson",
+municipalBoundary: "https://pub-….r2.dev/Bukidnon_MunicipalBoundaries_WGS84.geojson",
+```
+
+In the window you can also **Browse** to a local `.shp`, `.gpkg` or `.geojson` in
+any projection. Apply converts it to WGS84 GeoJSON in `layers/`, which is pushed
+with the repo, so no upload is needed.
+
+Municipality names come from the `Mun_Name` attribute. For data with a
+different field name, change `labelField` in the `municipal` layer in `config.js`.
+Line colours and widths are in each layer's `style`.
+
 ## Switching by hand
 
 1. **Convert the rasters** to WGS84 Cloud-Optimised GeoTIFFs. The map only

@@ -37,7 +37,8 @@ TITLE_PREFIX = "EIL Webmap — "
 PREVIEW_PORT = 8765
 
 FIELDS = ["title", "name", "project", "description",
-          "hazardRaster", "hazardClasses", "runoutRaster", "hillshadeRaster"]
+          "hazardRaster", "hazardClasses", "runoutRaster", "hillshadeRaster",
+          "provinceBoundary", "municipalBoundary"]
 LINE_RE = re.compile(r'^(\s*)(%s)(:\s*)"((?:[^"\\]|\\.)*)"' % "|".join(FIELDS), re.M)
 
 RASTERS = [
@@ -46,6 +47,13 @@ RASTERS = [
     ("runoutRaster", "Runout raster", "Runout_WGS84", "0"),
     ("hillshadeRaster", "Hillshade raster", "Hillshade_WGS84", ""),
 ]
+
+BOUNDARIES = [
+    # key in config.js, label, output suffix
+    ("provinceBoundary", "Provincial boundary", "ProvincialBoundary_WGS84"),
+    ("municipalBoundary", "Municipal boundaries", "MunicipalBoundaries_WGS84"),
+]
+LAYER_DIR = HERE / "layers"
 
 
 # ── config.js QUICK SETUP block ───────────────────────────────────────────────
@@ -237,12 +245,32 @@ class QuickSetup(tk.Tk):
                 r += 1
 
         self.remove_old = tk.BooleanVar(value=True)
-        ttk.Checkbutton(rs, text="Delete the replaced rasters from rasters/",
+        ttk.Checkbutton(rs, text="Delete replaced files from rasters/ and layers/",
                         variable=self.remove_old).grid(row=r, column=0, columnspan=3, sticky="w", **pad)
+
+        # Boundaries
+        bs = ttk.LabelFrame(root, text="Boundaries: an https:// link to a GeoJSON or zipped shapefile, "
+                                       "or a local .shp/.gpkg/.geojson in any projection", padding=8)
+        bs.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+        bs.columnconfigure(1, weight=1)
+        r = 0
+        for key, label, _suffix in BOUNDARIES:
+            ttk.Label(bs, text=label).grid(row=r, column=0, sticky="w", **pad)
+            self.src[key] = tk.StringVar()
+            ttk.Entry(bs, textvariable=self.src[key]).grid(row=r, column=1, sticky="ew", **pad)
+            ttk.Button(bs, text="Browse…", command=partial(self._browse, key, True)).grid(row=r, column=2, **pad)
+            r += 1
+            sub = ttk.Frame(bs)
+            sub.grid(row=r, column=1, columnspan=2, sticky="w", padx=8)
+            cur = short(current.get(key, "")) or "(none, layer hidden)"
+            ttk.Label(sub, text=f"Now: {cur}", foreground="#666").pack(side="left")
+            self.hide[key] = tk.BooleanVar(value=False)
+            ttk.Checkbutton(sub, text="Hide this layer", variable=self.hide[key]).pack(side="left", padx=8)
+            r += 1
 
         # Buttons
         bar = ttk.Frame(root)
-        bar.grid(row=2, column=0, sticky="ew", pady=10)
+        bar.grid(row=3, column=0, sticky="ew", pady=10)
         self.buttons = [
             ttk.Button(bar, text="Apply", command=self.apply),
             ttk.Button(bar, text="Preview in browser", command=self.preview),
@@ -254,10 +282,10 @@ class QuickSetup(tk.Tk):
         self.status.pack(side="right")
 
         # Log
-        root.rowconfigure(3, weight=1)
-        self.log_box = tk.Text(root, height=12, wrap="word", state="disabled",
+        root.rowconfigure(4, weight=1)
+        self.log_box = tk.Text(root, height=8, wrap="word", state="disabled",
                                font=("Consolas", 9), background="#f6f6f6")
-        self.log_box.grid(row=3, column=0, sticky="nsew")
+        self.log_box.grid(row=4, column=0, sticky="nsew")
         self.log(f"Webmap folder: {HERE}")
         self.after(100, self._drain_log)
         self.protocol("WM_DELETE_WINDOW", self._close)
@@ -287,10 +315,15 @@ class QuickSetup(tk.Tk):
             self.prefix.set(self._auto_prefix)
         self._last_name = name
 
-    def _browse(self, key):
-        path = filedialog.askopenfilename(
-            title="Choose raster",
-            filetypes=[("GeoTIFF", "*.tif *.tiff"), ("All rasters", "*.*")])
+    def _browse(self, key, vector=False):
+        if vector:
+            path = filedialog.askopenfilename(
+                title="Choose boundary file",
+                filetypes=[("Vector files", "*.shp *.gpkg *.geojson *.json *.zip"), ("All files", "*.*")])
+        else:
+            path = filedialog.askopenfilename(
+                title="Choose raster",
+                filetypes=[("GeoTIFF", "*.tif *.tiff"), ("All rasters", "*.*")])
         if path:
             self.src[key].set(path)
             self.hide[key].set(False)
@@ -349,6 +382,22 @@ class QuickSetup(tk.Tk):
         if not h.get("Access-Control-Allow-Origin"):
             self.log("  [WARN] No CORS header: the map on GitHub Pages may be blocked from loading it.")
 
+    def check_vector_link(self, url):
+        req = urllib.request.Request(url, headers={"Range": "bytes=0-63", "Origin": "https://example.org"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                h, head = r.headers, r.read(64)
+        except Exception as e:
+            raise RuntimeError(f"Could not open the link ({e}). Check that it is public.")
+        if head.lstrip()[:1] == b"{":
+            self.log("  [OK] The link returns GeoJSON. It must be in WGS84 (EPSG:4326).")
+        elif head[:2] == b"PK":
+            self.log("  [OK] The link returns a zip. It must hold a shapefile (.shp, .dbf, .shx and .prj).")
+        else:
+            raise RuntimeError("The link is neither GeoJSON nor a zipped shapefile.")
+        if not h.get("Access-Control-Allow-Origin"):
+            self.log("  [WARN] No CORS header: the map on GitHub Pages may be blocked from loading it.")
+
     # actions
     def apply(self):
         name = self.vars["name"].get().strip()
@@ -374,7 +423,25 @@ class QuickSetup(tk.Tk):
                 jobs.append((key, label, Path(src), RASTER_DIR / f"{prefix}_{suffix}.tif",
                              self.nodata[key].get().strip()))
 
+        vjobs = []
+        for key, label, suffix in BOUNDARIES:
+            src = self.src[key].get().strip().strip('"')
+            if self.hide[key].get():
+                values[key] = ""
+            elif re.match(r"https?://", src, re.I):
+                values[key] = src
+                vjobs.append((label, src, None))
+            elif src:
+                vjobs.append((label, Path(src), LAYER_DIR / f"{prefix}_{suffix}.geojson"))
+                values[key] = "layers/" + f"{prefix}_{suffix}.geojson"
+
         def work():
+            for label, src, dst in vjobs:
+                self.log(f"\n{label}: {src}")
+                if dst is None:
+                    self.check_vector_link(src)
+                else:
+                    prepare_raster.convert_vector(src, dst, log=self.log)
             for key, label, src, dst, nd in jobs:
                 self.log(f"\n{label}: {src}")
                 if dst is None:
@@ -391,13 +458,13 @@ class QuickSetup(tk.Tk):
                     self.log(f'    {k}: "{values[k]}"')
 
             if self.remove_old.get():
-                for key, *_ in RASTERS:
+                for key, *_ in RASTERS + BOUNDARIES:
                     old = self.current.get(key, "")
                     if old and old != values.get(key, old) and not old.startswith("http"):
                         p = (HERE / old).resolve()
-                        if p.is_file() and p.parent == RASTER_DIR.resolve():
+                        if p.is_file() and p.parent in (RASTER_DIR.resolve(), LAYER_DIR.resolve()):
                             p.unlink()
-                            self.log(f"Deleted old raster {old}")
+                            self.log(f"Deleted old file {old}")
             self.current = read_quick_setup(CONFIG_JS.read_text(encoding="utf-8"))
             self.log("Done. Click 'Preview in browser' to check it, then 'Commit & push'.")
 

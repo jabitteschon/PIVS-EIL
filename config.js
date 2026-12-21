@@ -31,6 +31,10 @@ const STUDY_AREA = {
   hazardClasses:   "1 Depositional zone, 2 High, 3 Moderate, 4 Low",   // one of HAZARD_CLASSES below
   runoutRaster:    "",                                  // 1 = runout zone ("" = no layer)
   hillshadeRaster: "https://pub-39473771ea19483ba83e34fc40363051.r2.dev/Bukidnon_Hillshade_WGS84_20m_COG.tif",
+
+  // Boundaries: GeoJSON (.geojson) or a zipped shapefile (.zip). "" = no layer.
+  provinceBoundary:  "",
+  municipalBoundary: "",                                // labelled with Mun_Name
   // ─────────────────────────────────────────────────────────────────────────
 
 };
@@ -148,7 +152,30 @@ const CONFIG = {
   // --------------------------------------------------------------------------
   //  VECTOR LAYERS
   // --------------------------------------------------------------------------
-  layers: [],
+  layers: [
+    {
+      id:        "municipal",
+      label:     "Municipal boundaries",
+      geometry:  "line",
+      source:    { url: STUDY_AREA.municipalBoundary },
+      style:     { color: "#222222", weight: 1.2, opacity: 0.9, dashArray: "5 4", fill: false },
+      interactive: false,       // clicks go through to the map (pins)
+      labelField:  "Mun_Name",  // attribute shown as a label ("" = no labels)
+      labelTitle:  "Municipality names",   // its own on/off switch in the panel
+      labelsVisible: true,
+      labelMinZoom: 9,          // labels appear from this zoom level up
+      visible:   true,
+    },
+    {
+      id:        "province",
+      label:     "Provincial boundary",
+      geometry:  "line",
+      source:    { url: STUDY_AREA.provinceBoundary },
+      style:     { color: "#000000", weight: 2.5, opacity: 1, fill: false },
+      interactive: false,
+      visible:   true,
+    },
+  ].filter(l => l.source.url),
 
   // --------------------------------------------------------------------------
   //  PINS / COMMENTS

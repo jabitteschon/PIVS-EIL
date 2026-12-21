@@ -28,19 +28,52 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def find_gdalwarp() -> str:
-    candidates = [os.environ.get("GDALWARP"), shutil.which("gdalwarp")]
+def find_tool(name: str = "gdalwarp") -> str:
+    """Find a GDAL/OGR program (gdalwarp, ogr2ogr, ...)."""
+    candidates = [os.environ.get(name.upper()), shutil.which(name)]
     for pattern in (
-        r"C:\Program Files\QGIS*\bin\gdalwarp.exe",
-        r"C:\OSGeo4W*\bin\gdalwarp.exe",
-        r"C:\Program Files\TauDEM\bin\gdalwarp.exe",
+        rf"C:\Program Files\QGIS*\bin\{name}.exe",
+        rf"C:\OSGeo4W*\bin\{name}.exe",
+        rf"C:\Program Files\TauDEM\bin\{name}.exe",
     ):
         candidates += sorted(glob.glob(pattern), reverse=True)
     for c in candidates:
         if c and Path(c).exists():
             return c
-    raise RuntimeError("gdalwarp not found. Install GDAL (conda install -c conda-forge gdal) "
-                       "or set GDALWARP to the full path of gdalwarp.exe.")
+    raise RuntimeError(f"{name} not found. Install GDAL (conda install -c conda-forge gdal) "
+                       f"or set {name.upper()} to the full path of {name}.exe.")
+
+
+def find_gdalwarp() -> str:
+    return find_tool("gdalwarp")
+
+
+def _run(cmd, log):
+    log("Running: " + " ".join(f'"{c}"' if " " in c else c for c in cmd))
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    proc = subprocess.run(cmd, capture_output=True, text=True, creationflags=flags)
+    for line in (proc.stdout + proc.stderr).splitlines():
+        if line.strip():
+            log("  " + line.strip())
+    if proc.returncode != 0:
+        raise RuntimeError(f"{Path(cmd[0]).stem} failed (see the messages above).")
+
+
+def convert_vector(src, dst, log=print) -> Path:
+    """Reproject a vector file (shapefile, GeoPackage, GeoJSON, zipped shapefile) to WGS84 GeoJSON."""
+    src, dst = Path(src), Path(dst)
+    if not src.exists():
+        raise RuntimeError(f"Input not found: {src}")
+    if src.resolve() == dst.resolve():
+        raise RuntimeError(f"Input and output are the same file: {src}")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists():
+        dst.unlink()  # the GeoJSON driver can't overwrite in place
+    inp = f"/vsizip/{src.as_posix()}" if src.suffix.lower() == ".zip" else str(src)
+    _run([find_tool("ogr2ogr"), "-f", "GeoJSON", "-t_srs", "EPSG:4326",
+          "-lco", "RFC7946=YES", "-lco", "COORDINATE_PRECISION=6", str(dst), inp], log)
+    log(f"[OK] {dst.name}  ({dst.stat().st_size / 1024:.0f} KB)")
+    return dst
 
 
 def convert(src, dst, nodata=None, log=print) -> Path:

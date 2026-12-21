@@ -15,7 +15,7 @@
 
 <!-- Google Fonts -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;500;600&family=Inter:wght@700&display=swap" rel="stylesheet">
 
 <style>
   /* ── DESIGN SYSTEM ─────────────────────────────────────────────────────── */
@@ -594,6 +594,17 @@
     font-size: 9px !important;
   }
   .leaflet-control-attribution a { color: var(--text-muted) !important; }
+  /* Boundary name labels (vector layers with labelField) */
+  .vlabel {
+    background: none; border: none;
+    font: 700 12px/1.1 'Inter', sans-serif; color: #111; letter-spacing: 0.01em;
+    /* white halo */
+    text-shadow: -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff, 1.5px 1.5px 0 #fff,
+                 0 -1.5px 0 #fff, 0 1.5px 0 #fff, -1.5px 0 0 #fff, 1.5px 0 0 #fff, 0 0 4px #fff;
+    white-space: nowrap; text-align: center; pointer-events: none;
+  }
+  .vlabel span { display: inline-block; transform: translate(-50%, -50%); }
+  #map.hide-vlabels .vlabel { display: none; }
 </style>
 </head>
 <body>
@@ -1128,6 +1139,19 @@ function buildVectorLayerPanel() {
       <span id="unavailable-${lyr.id}" style="display:none;font-family:var(--mono);font-size:9px;color:var(--text-dim);margin-left:auto;letter-spacing:0.05em;">N/A</span>
     `;
     list.appendChild(el);
+    if (lyr.labelField) {
+      const lab = document.createElement('div');
+      lab.className = 'layer-item';
+      lab.id = `layer-item-${lyr.id}-labels`;
+      lab.style.paddingLeft = '18px';
+      lab.innerHTML = `
+        <div class="layer-toggle ${(lyr.labelsVisible ?? true) ? 'on' : ''}" id="toggle-${lyr.id}-labels"
+             onclick="toggleVector('${lyr.id}-labels', this)"></div>
+        <div class="layer-swatch" style="background:none;font:700 11px 'Inter',sans-serif;color:var(--text-muted);width:auto;height:auto;">Aa</div>
+        <div class="layer-label">${lyr.labelTitle || 'Names'}</div>
+      `;
+      list.appendChild(lab);
+    }
   });
 }
 
@@ -1148,6 +1172,8 @@ async function loadVectorLayers() {
         const res = await fetch(lyr.source.path);
         if (!res.ok) { markLayerUnavailable(lyr.id); console.warn(`Layer ${lyr.id}: not found at ${lyr.source.path}`); continue; }
         geojson = await res.json();
+      } else if (lyr.source.url) {
+        geojson = await fetchVector(lyr.source.url);
       } else if (lyr.source.type === 'drive') {
         const url = `https://drive.google.com/uc?export=download&id=${lyr.source.fileId}`;
         const res = await fetch(url);
@@ -1155,6 +1181,7 @@ async function loadVectorLayers() {
         geojson = await res.json();
       }
       const leafletLayer = L.geoJSON(geojson, {
+        interactive: lyr.interactive ?? true,
         style: lyr.geometry !== 'point' ? lyr.style : undefined,
         pointToLayer: lyr.geometry === 'point' ? (f, latlng) => L.circleMarker(latlng, {
           radius: lyr.style.radius || 5,
@@ -1172,12 +1199,71 @@ async function loadVectorLayers() {
           if (rows) layer.bindPopup(`<div class="popup-title">${lyr.label}</div>${rows}`, { maxWidth: 280 });
         }
       });
+      if (lyr.labelField) {
+        // Name labels at each polygon's centroid, shown from labelMinZoom up.
+        // They are their own layer, with their own switch in the panel.
+        const labels = [];
+        leafletLayer.eachLayer(f => {
+          const name = f.feature?.properties?.[lyr.labelField];
+          const at = polygonLabelPoint(f.feature?.geometry);
+          if (name && at) labels.push(L.marker(at, {
+            interactive: false, keyboard: false,
+            icon: L.divIcon({ className: 'vlabel', html: `<span>${name}</span>`, iconSize: null }),
+          }));
+        });
+        const labelLayer = L.featureGroup(labels);
+        vectorLayers[`${lyr.id}-labels`] = labelLayer;
+        if (lyr.labelsVisible ?? true) labelLayer.addTo(map);
+        const minZoom = lyr.labelMinZoom ?? 9;
+        const update = () => document.getElementById('map').classList.toggle('hide-vlabels', map.getZoom() < minZoom);
+        map.on('zoomend', update); update();
+      }
       vectorLayers[lyr.id] = leafletLayer;
       if (lyr.visible) leafletLayer.addTo(map);
     } catch (err) {
+      markLayerUnavailable(lyr.id);
+      if (lyr.labelField) markLayerUnavailable(`${lyr.id}-labels`);
       console.warn(`Layer ${lyr.id} failed:`, err);
     }
   }
+}
+
+// GeoJSON, or a zipped shapefile (.zip, read with shpjs, which also reprojects
+// using the .prj inside the zip).
+async function fetchVector(url) {
+  if (/\.zip(\?|$)/i.test(url)) {
+    if (typeof shp === 'undefined') {
+      await new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'https://unpkg.com/shpjs@6.2.0/dist/shp.min.js';
+        s.onload = resolve; s.onerror = () => reject(new Error('could not load shpjs'));
+        document.head.appendChild(s);
+      });
+    }
+    const out = await shp(url);
+    return Array.isArray(out) ? { type: 'FeatureCollection', features: out.flatMap(c => c.features) } : out;
+  }
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+  return res.json();
+}
+
+// Area-weighted centroid of a polygon's largest ring (lat/lng for Leaflet)
+function polygonLabelPoint(geom) {
+  if (!geom) return null;
+  const polys = geom.type === 'Polygon' ? [geom.coordinates]
+              : geom.type === 'MultiPolygon' ? geom.coordinates : [];
+  let best = null, bestArea = 0;
+  for (const poly of polys) {
+    const ring = poly[0];
+    let a = 0, cx = 0, cy = 0;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const f = ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+      a += f; cx += (ring[j][0] + ring[i][0]) * f; cy += (ring[j][1] + ring[i][1]) * f;
+    }
+    if (Math.abs(a) > bestArea) { bestArea = Math.abs(a); best = [cy / (3 * a), cx / (3 * a)]; }
+  }
+  return best;
 }
 
 function toggleVector(id, btn) {
