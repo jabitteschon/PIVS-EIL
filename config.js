@@ -33,8 +33,8 @@ const STUDY_AREA = {
   hillshadeRaster: "https://pub-39473771ea19483ba83e34fc40363051.r2.dev/Bukidnon_Hillshade_WGS84_20m_COG.tif",
 
   // Boundaries: GeoJSON (.geojson) or a zipped shapefile (.zip). "" = no layer.
-  provinceBoundary:  "",
-  municipalBoundary: "",                                // labelled with Mun_Name
+  provinceBoundary:  "https://pub-39473771ea19483ba83e34fc40363051.r2.dev/Bukidnon_ProvincialBoundary_WGS84.geojson",
+  municipalBoundary: "https://pub-39473771ea19483ba83e34fc40363051.r2.dev/Bukidnon_MunicipalBoundaries_WGS84.geojson",                                // labelled with Mun_Name
   // ─────────────────────────────────────────────────────────────────────────
 
 };
